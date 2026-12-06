@@ -6,6 +6,7 @@
     <title>Công Cụ Biên Tập Bản Tin Khí Tượng (Bão/ATNĐ) Sang TTS &amp; Vbee AI</title>
     <link rel="icon" type="image/png" href="logo.png">
     <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0c4a6e">
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- JSZip để đọc trực tiếp file Word (.docx) -->
@@ -32,7 +33,6 @@
             background: #64748b;
         }
     </style>
-<link rel="manifest" href="./manifest.json">
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col">
 
@@ -56,6 +56,12 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2 self-end md:self-auto">
+                <button type="button" id="btnInstallPwa" onclick="installPwaApp()" class="hidden px-3.5 py-2 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs sm:text-sm font-bold shadow-md transition flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                    </svg>
+                    Cài đặt ra Desktop
+                </button>
                 <span id="ruleCountBadge" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-sky-950/70 border border-sky-400/30 text-amber-300">
                     Quy tắc: 0 bật
                 </span>
@@ -464,8 +470,34 @@
     </div>
 
 <script>
-// ================= TRẠNG THÁI DỮ LIỆU TTS =================
+// ================= TRẠNG THÁI DỮ LIỆU TTS & PWA =================
 let cachedTtsText = '';
+let deferredInstallPrompt = null;
+
+// Đăng ký Service Worker & bắt sự kiện cài đặt PWA
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    const btn = document.getElementById('btnInstallPwa');
+    if (btn) btn.classList.remove('hidden');
+});
+
+async function installPwaApp() {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    const { outcome } = await deferredInstallPrompt.userChoice;
+    if (outcome === 'accepted') {
+        document.getElementById('btnInstallPwa').classList.add('hidden');
+        showToast("Đã cài đặt ứng dụng ra màn hình Desktop!");
+    }
+    deferredInstallPrompt = null;
+}
 
 function updateWordCount(text) {
     const badge = document.getElementById('wordCountBadge');
@@ -1095,7 +1127,6 @@ function stripAdministrativeMetadata(rawText) {
         let line = lines[i].trim();
         if (!line) continue;
 
-        // Nhận diện bắt đầu Phụ lục 1 (Mô tả cấp gió bão / Beaufort) và bỏ qua toàn bộ nội dung phụ lục
         if (/^Phụ\s+lục\s*\d*\s*[:\.]/i.test(line) || /Mô\s+tả\s+cấp\s+gió\s+bão\s+và\s+mức\s+độ\s+ảnh\s+hưởng/i.test(line)) {
             inAppendix = true;
             continue;
@@ -1158,27 +1189,19 @@ function convertStormName(text) {
 }
 
 function normalizeCoordinates(str) {
-    // Chuẩn hóa Unicode NFC để đảm bảo dấu tiếng Việt trong từ "ĐỘ", "VĨ", "KINH" luôn khớp chuẩn
     str = str.normalize("NFC");
 
-    // 1. Lược bỏ ký tự độ (° / º) hoặc chữ o/0 mũ dính liền trước N/E hoặc trước chữ ĐỘ VĨ / ĐỘ KINH
     str = str.replace(/(\d+(?:[.,]\d+)?)\s*[°ºo]\s*([NE])\b/gi, "$1$2");
     str = str.replace(/(\d+(?:[.,]\d+)?)\s*[°º]\s*(ĐỘ\s+(?:VĨ|KINH))/gi, "$1 $2");
-
-    // 2. Xử lý trường hợp ký hiệu độ superscript bị Word xuất thành số 0 dính trước N/E (VD: 18,50N -> 18,5N, 117,50E -> 117,5E)
     str = str.replace(/(\d+[.,]\d+)0\s*([NE])\b/gi, "$1$2");
 
-    // 3. Khoảng tọa độ viết bằng chữ đầy đủ (VD: 7,5-8,5 độ vĩ bắc; 115,5-116,5 độ kinh đông -> 7,5 đến 8,5 độ vĩ bắc; 115,5 đến 116,5 độ kinh đông)
     str = str.replace(/(\d+(?:[.,]\d+)?)\s*[°º]?\s*[-‐‑‒–—−]\s*(\d+(?:[.,]\d+)?)\s*[°º]?\s*(ĐỘ\s+(?:VĨ|KINH)(?:\s+(?:BẮC|NAM|ĐÔNG|TÂY))?)/gi, "$1 ĐẾN $2 $3");
 
-    // 4. Khoảng cùng chiều Vĩ độ hoặc cùng chiều Kinh độ (dùng "đến")
     str = str.replace(/(\d+(?:[.,]\d+)?)\s*N\s*[-‐‑‒–—−]\s*(\d+(?:[.,]\d+)?)\s*N/gi, "$1 ĐỘ VĨ BẮC ĐẾN $2 ĐỘ VĨ BẮC");
     str = str.replace(/(\d+(?:[.,]\d+)?)\s*E\s*[-‐‑‒–—−]\s*(\d+(?:[.,]\d+)?)\s*E/gi, "$1 ĐỘ KINH ĐÔNG ĐẾN $2 ĐỘ KINH ĐÔNG");
 
-    // 5. Cặp tọa độ Vĩ độ - Kinh độ (VD: 15,6N-111,0E -> 15,6 ĐỘ VĨ BẮC; 111,0 ĐỘ KINH ĐÔNG - không thêm chữ "đến")
     str = str.replace(/(\d+(?:[.,]\d+)?)\s*N\s*[-‐‑‒–—−;,]\s*(\d+(?:[.,]\d+)?)\s*E/gi, "$1 ĐỘ VĨ BẮC; $2 ĐỘ KINH ĐÔNG");
 
-    // 6. Các tọa độ đơn lẻ còn lại
     str = str.replace(/(\d+(?:[.,]\d+)?)\s*N\b/gi, "$1 ĐỘ VĨ BẮC");
     str = str.replace(/(\d+(?:[.,]\d+)?)\s*E\b/gi, "$1 ĐỘ KINH ĐÔNG");
     str = str.replace(/ĐỘ\s+VĨ\s+BẮC/gi, "ĐỘ VĨ BẮC");
@@ -1187,7 +1210,6 @@ function normalizeCoordinates(str) {
 }
 
 function normalizeUnitsAndNumbers(str) {
-    // Chuyển dấu < thành "DƯỚI" và > thành "TRÊN"
     str = str.replace(/<\s*CẤP\s*(\d+)/gi, "DƯỚI CẤP $1");
     str = str.replace(/>\s*CẤP\s*(\d+)/gi, "TRÊN CẤP $1");
     str = str.replace(/<\s*(\d+(?:[.,]\d+)?)/g, "DƯỚI $1");
@@ -1273,6 +1295,7 @@ function formatForecastTableBlock(tableContent) {
 
     const lines = tableContent.split("\n").map(l => l.trim()).filter(l => l && !l.startsWith("[[TABLE"));
     let outputBlocks = [];
+    let inWindWaveTable = false;
 
     for (let line of lines) {
         const cols = line.split("|").map(c => c.trim());
@@ -1282,7 +1305,6 @@ function formatForecastTableBlock(tableContent) {
         const firstColLower = (cols[0] || "").toLowerCase();
         const joinedRowLower = nonEmptyCols.join(" ").toLowerCase();
 
-        // 1. Bỏ qua các hàng thuộc Khung tiêu đề hành chính đầu văn bản
         if (
             joinedRowLower.includes("cục khí tượng thủy văn") ||
             joinedRowLower.includes("cộng hòa xã hội chủ nghĩa việt nam") ||
@@ -1294,12 +1316,10 @@ function formatForecastTableBlock(tableContent) {
             continue;
         }
 
-        // 2. Bỏ qua các hàng chú thích hình ảnh / bản đồ
         if (nonEmptyCols.every(c => /^hình\s*\d+\s*[\.:]/i.test(c))) {
             continue;
         }
 
-        // 3. Bỏ qua các hàng chức danh ký duyệt cuối bản tin & tên người ký
         if (
             (joinedRowLower.includes("soát tin:") ||
             joinedRowLower.includes("trưởng phòng dự báo") ||
@@ -1317,7 +1337,6 @@ function formatForecastTableBlock(tableContent) {
             continue;
         }
 
-        // 4. Bỏ qua các dòng tiêu đề cột của bảng Dự báo (cả tiêu đề tầng 1 và tầng 2 của bảng Gió mạnh / Sóng lớn)
         const cleanFirstCol = firstColLower.normalize("NFC").replace(/^[\s\u00A0\u200B-\u200D\uFEFF]+/, "");
         const normRowLower = joinedRowLower.normalize("NFC");
         if (
@@ -1330,10 +1349,12 @@ function formatForecastTableBlock(tableContent) {
             normRowLower.includes("độ cao (mét)") ||
             (normRowLower.includes("hướng, tốc độ") && normRowLower.includes("vùng nguy hiểm"))
         ) {
+            if (normRowLower.includes("vùng biển ảnh hưởng") || normRowLower.includes("độ cao sóng") || /cấp\s+gió\s*\(\s*cấp\s+bô/i.test(normRowLower)) {
+                inWindWaveTable = true;
+            }
             continue;
         }
 
-        // 5. Nếu hàng chứa câu kết thời gian phát tin
         if (/(?:tin\s+phát\s+tiếp\s+theo\s+lúc|bản\s+tin\s+tiếp\s+theo\s+được\s+phát\s+lúc|tin\s+phát\s+lúc\s*:)/i.test(joinedRowLower)) {
             const nextMatch = line.match(/(?:Tin\s+phát\s+tiếp\s+theo\s+lúc|Bản\s+tin\s+tiếp\s+theo\s+được\s+phát\s+lúc)\s*:?\s*\d{1,2}[h:giờ\s]+\d{0,2}\s*(?:phút)?\s*ngày\s*\d{1,2}[\/\-]\d{1,2}(?:[\/\-]\d{2,4})?\.?/i);
             const curMatch = line.match(/Tin\s+phát\s+lúc\s*:?\s*\d{1,2}[h:giờ\s]+\d{0,2}[’']?/i);
@@ -1342,14 +1363,19 @@ function formatForecastTableBlock(tableContent) {
             continue;
         }
 
-        // 6. Bảng Dự báo gió mạnh, sóng lớn trên biển (6 cột: Thời điểm | Vùng biển | Cấp gió | Hướng gió | Độ cao sóng | Hướng sóng)
-        const isWindWaveRow = nonEmptyCols.length >= 5 && (
+        const isWindWaveFirstRow = cols.length >= 5 && (
             /(?:đêm|ngày|sáng|chiều|tối|\d{1,2}\/\d{1,2})/i.test(cols[0]) &&
-            /(?:biển|vịnh|vùng|khu\s+vực)/i.test(cols[1]) &&
+            /(?:biển|vịnh|vùng|khu\s+vực|từ\s+)/i.test(cols[1]) &&
             /(?:cấp\s*\d|gió|biển\s+động)/i.test(cols[2])
         );
 
-        if (isWindWaveRow) {
+        const isWindWaveMergedRow = inWindWaveTable && cols.length >= 5 && !cols[0] && (
+            /(?:biển|vịnh|vùng|khu\s+vực|từ\s+)/i.test(cols[1]) &&
+            /(?:cấp\s*\d|gió|biển\s+động)/i.test(cols[2])
+        );
+
+        if (isWindWaveFirstRow || isWindWaveMergedRow) {
+            inWindWaveTable = true;
             let thoiDiem = cols[0] || "";
             let vungBien = cols[1] || "";
             let capGio = cols[2] || "";
@@ -1373,7 +1399,6 @@ function formatForecastTableBlock(tableContent) {
             continue;
         }
 
-        // 7. Bảng Dự báo diễn biến Bão / ATNĐ (6 cột: Thời điểm dự báo | Hướng, tốc độ | Vị trí | Cường độ | Vùng nguy hiểm | Cấp độ rủi ro thiên tai (Khu vực chịu ảnh hưởng))
         const isForecastRow = nonEmptyCols.length >= 3 && (
             /(?:\d{1,2}\s*(?:giờ|h)|ngày\s*\d{1,2}|\d{1,2}\/\d{1,2})/i.test(cols[0]) ||
             /(?:tây|đông|bắc|nam)/i.test(cols[1] || "")
@@ -1493,21 +1518,14 @@ function processBulletin() {
         return;
     }
 
-    // Chuẩn hóa bảng mã tiếng Việt về Unicode dựng sẵn (NFC) để khớp mọi dấu thanh từ Word
     raw = raw.normalize("NFC");
-
-    // 0. Chạy các quy tắc tùy chỉnh giai đoạn đầu (trước khi tách bảng & chuẩn hóa lõi)
     raw = applyCustomRulesStage(raw, 'pre');
-
-    // 1. Lọc bỏ khung tiêu đề cơ quan, chữ ký trưởng phòng, người soát tin và chú thích hình ảnh
     raw = stripAdministrativeMetadata(raw);
 
-    // 2. Xử lý các khối bảng [[TABLE_START]] ... [[TABLE_END]] cho TTS
     let ttsRaw = raw.replace(/\[\[TABLE_START\]\]([\s\S]*?)\[\[TABLE_END\]\]/g, (match, tblInner) => {
         return formatForecastTableBlock(tblInner);
     });
 
-    // Hỗ trợ copy-paste trực tiếp từ Word (dạng Tab \t hoặc dấu gạch ngang "-")
     const rawLines = ttsRaw.split("\n");
     let processedLines = [];
     for (let line of rawLines) {
@@ -1516,7 +1534,6 @@ function processBulletin() {
             processedLines.push("");
             continue;
         }
-        // Chỉ bỏ qua dòng tiêu đề gốc của cột bảng (cả tầng 1 và tầng 2 của bảng Gió mạnh / Sóng lớn)
         if (/^[\s\u00A0\u200B-\u200D\uFEFF]*Thời điểm dự báo\s*(?:\||;|,|$)/i.test(trimmed)) continue;
         if (/^THỜI\s+ĐIỂM\s+DỰ\s+BÁO\s*;\s*HƯỚNG/i.test(trimmed)) continue;
         if (/^[\s\u00A0\u200B-\u200D\uFEFF]*Cấp\s+gió\s*\(\s*cấp\s+bô\s*[-–]?\s*(?:đến\s+)?pho\s*\)/i.test(trimmed)) continue;
@@ -1542,18 +1559,11 @@ function processBulletin() {
     }
 
     let text = processedLines.join("\n");
-
-    // 3. Chuyển sang CHỮ IN HOA để chạy các quy tắc nhận diện chuẩn
     text = text.toUpperCase();
-
-    // 4. Quy tắc Tên bão
     text = convertStormName(text);
-
-    // 5. Quy tắc Tọa độ & Đơn vị & Khoảng giá trị
     text = normalizeCoordinates(text);
     text = normalizeUnitsAndNumbers(text);
 
-    // 6. Quy tắc Hiện trạng: Nhắc lại vị trí 2 lần ngay sau vị trí đầu tiên
     text = text.replace(
         /(HIỆN TRẠNG[\s\S]*?)(\d+(?:[.,]\d+)?\s*ĐỘ\s*VĨ\s*BẮC\s*[;,]?\s*\d+(?:[.,]\d+)?\s*ĐỘ\s*KINH\s*ĐÔNG)(?!\s*\(NHẮC LẠI VỊ TRÍ)/i,
         (match, before, coord) => {
@@ -1564,22 +1574,15 @@ function processBulletin() {
         }
     );
 
-    // 7. Áp dụng từ điển địa danh & viết tắt
     text = applyDictionaryAndPlaces(text);
-
-    // 8. Chuẩn hóa câu kết
     text = formatClosingLines(text);
-
-    // 8.5. Chạy các quy tắc tùy chỉnh giai đoạn sau (sau chuẩn hóa lõi)
     text = applyCustomRulesStage(text, 'post');
 
-    // 9. Chuẩn hóa dấu câu ngắt nghỉ & khoảng trắng thừa
     text = text.replace(/[\u200B-\u200D\uFEFF]/g, "");
     text = text.replace(/[ \t]+/g, " ");
     text = text.replace(/^[ \t]+|[ \t]+$/gm, "");
     text = text.replace(/\s+([.,;:])/g, "$1");
     text = text.replace(/^(\d+\.\s*(?:CẢNH\s+BÁO|DỰ\s+BÁO\s+TÁC\s+ĐỘNG)\s*:)\s*(.+)$/gm, "$1\n\n$2");
-    // Khôi phục số thứ tự "1. " cho mục Hiện trạng nếu bản tin nguồn bị thiếu số 1
     text = text.replace(/^HIỆN\s+TRẠNG(?:\s+(?:CỦA\s+)?(?:BÃO|ÁP\s+THẤP\s+NHIỆT\s+ĐỚI|VÙNG\s+ÁP\s+THẤP|ĐÃ\s+QUA|TRONG\s+\d+\s+GIỜ\s+QUA|MƯA\s+LỚN|KHÔNG\s+KHÍ\s+LẠNH|GIÓ\s+MẠNH))?([^\n.;:]*?)(?<![.;:])$/gm, (m, rest) => {
         return `1. ${m.trim()}.`;
     });
@@ -1590,10 +1593,8 @@ function processBulletin() {
     text = text.replace(/^(TIN\s+(?:BÃO|ÁP THẤP NHIỆT ĐỚI|DỰ BÁO|CẢNH BÁO)[^\n.;:]*?)(?<![.;:])$/gm, "$1.");
     text = text.replace(/\n{3,}/g, "\n\n");
 
-    // 10. Phát hiện từ viết tắt lạ trên nền chữ in hoa trước khi hạ chữ thường
     detectUnknownAbbreviations(text);
 
-    // 11. Tự động chuyển toàn bộ nội dung TTS sau chuẩn hóa sang chữ thường để Vbee TTS đọc chuẩn âm tiết
     cachedTtsText = text.trim().toLowerCase();
 
     document.getElementById('ttsOutput').value = cachedTtsText;
